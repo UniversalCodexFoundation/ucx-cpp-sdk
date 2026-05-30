@@ -1,0 +1,16 @@
+# 构建产物
+/build/
+/cmake-build-*/
+*.obj
+*.o
+*.a
+*.exe
+*.dll
+*.lib
+*.pdb
+
+# IDE
+.vs/
+.idea/
+.cache/
+compile_commands.json
