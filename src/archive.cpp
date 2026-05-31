@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // archive.cpp —— UcxArchive 的实现（open/parse/chapters/integrity 等）。
 //

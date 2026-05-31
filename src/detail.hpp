@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // detail.hpp —— SDK 内部共享工具（非公开 API）。
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // primitives_mbedtls.cpp —— crypto_backend.hpp 的 mbedTLS 实现（自包含后端）。
 //

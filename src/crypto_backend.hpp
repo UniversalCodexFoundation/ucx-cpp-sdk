@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // crypto_backend.hpp —— 可切换密码学后端的抽象接口。
 //

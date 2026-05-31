@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // unicodex.hpp —— Unicodex C++ SDK 的统一入口（公开 API，SDK-API.md §4）。
 //

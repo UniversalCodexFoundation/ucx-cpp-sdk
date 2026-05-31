@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // ucxe.cpp —— UCXE 容器解析 + 解密分发 + 分块处理（UCX-FORMAT §7）。
 //

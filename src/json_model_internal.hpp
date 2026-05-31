@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // json_model_internal.hpp —— codex.json / struct.json 的内部解析声明。
 #ifndef UNICODEX_JSON_MODEL_INTERNAL_HPP

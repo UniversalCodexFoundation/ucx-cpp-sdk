@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // der_x509.cpp —— 极简 DER / X.509 字段提取实现（见 der_x509.hpp）。
 //

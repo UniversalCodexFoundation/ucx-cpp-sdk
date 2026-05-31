@@ -9,7 +9,7 @@
 - 语言/标准：C++17
 - 命名空间：`unicodex`
 - 能力等级：**L3**（解析 + 验签 + 解密），见下方能力矩阵
-- 许可：MIT OR Apache-2.0
+- 许可：MIT
 
 > 本 SDK 是只读阅读器：实现 parse / integrity / verify / decrypt。
 > **不实现**写入、签名、加密。
@@ -202,7 +202,7 @@ sdk/cpp/
 ├── tests/conformance_test.cpp # T1–T10
 ├── examples/ucx_info.cpp      # 示例 CLI
 ├── testdata/                  # 自包含夹具副本
-├── LICENSE                    # MIT OR Apache-2.0
+├── LICENSE                    # MIT
 └── README.md
 ```
 

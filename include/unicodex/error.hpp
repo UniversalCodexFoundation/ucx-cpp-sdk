@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // error.hpp —— Unicodex C++ SDK 的统一错误模型（SDK-API.md §5）。
 //

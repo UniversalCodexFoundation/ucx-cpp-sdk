@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // constants.hpp —— Unicodex C++ SDK 的量化常量（SDK-API.md §6）。
 //

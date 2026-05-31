@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // crypto_internal.hpp —— UCXE 解析与解密的内部声明（UCX-FORMAT §7/§8）。
 #ifndef UNICODEX_CRYPTO_INTERNAL_HPP

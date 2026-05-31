@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // der_x509.hpp —— 极简自包含 DER / X.509 解析（仅取签名验证所需字段）。
 //

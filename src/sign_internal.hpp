@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // sign_internal.hpp —— 双层签名验证的内部声明（UCX-FORMAT §6）。
 #ifndef UNICODEX_SIGN_INTERNAL_HPP

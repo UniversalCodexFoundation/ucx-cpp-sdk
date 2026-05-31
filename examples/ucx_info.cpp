@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // ucx_info.cpp —— 示例 CLI：打印一个 .ucx 的元数据、章节、完整性与签名状态。
 //

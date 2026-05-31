@@ -1,0 +1,100 @@
+# =============================================================================
+# Unicodex C++ SDK -- CI Workflow
+# Unicodex C++ SDK -- CI 工作流
+#
+# Triggers on push/PR to main or master branches.
+# 在 push/PR 到 main 或 master 分支时触发。
+# =============================================================================
+
+name: CI
+
+# ---------------------------------------------------------------------------
+# Trigger conditions / 触发条件
+# ---------------------------------------------------------------------------
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+# ---------------------------------------------------------------------------
+# Permissions -- least-privilege, read-only access to repo contents.
+# 权限 -- 最小权限原则，仅对仓库内容只读访问。
+# ---------------------------------------------------------------------------
+permissions:
+  contents: read
+
+# ---------------------------------------------------------------------------
+# Concurrency -- cancel redundant runs on the same ref.
+# 并发控制 -- 同一 ref 的冗余运行将被取消。
+# ---------------------------------------------------------------------------
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # -------------------------------------------------------------------------
+  # Build job -- configure and compile with CMake.
+  # 构建任务 -- 使用 CMake 配置并编译。
+  # -------------------------------------------------------------------------
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+
+    steps:
+      # Checkout the repository / 检出仓库代码
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # Install system dependencies (CMake, libsodium, mbedTLS)
+      # 安装系统依赖（CMake、libsodium、mbedTLS）
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libsodium-dev libmbedtls-dev
+
+      # Configure the project with CMake (Release build)
+      # 使用 CMake 配置项目（Release 构建模式）
+      - name: Configure with CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      # Build the project / 编译项目
+      - name: Build
+        run: cmake --build build
+
+  # -------------------------------------------------------------------------
+  # Test job -- run CTest after a successful build.
+  # 测试任务 -- 在构建成功后运行 CTest。
+  # -------------------------------------------------------------------------
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    # Run tests after build succeeds / 在构建成功后运行测试
+    needs: build
+
+    steps:
+      # Checkout the repository / 检出仓库代码
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # Install system dependencies (CMake, libsodium, mbedTLS)
+      # 安装系统依赖（CMake、libsodium、mbedTLS）
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libsodium-dev libmbedtls-dev
+
+      # Configure the project with CMake (Release build)
+      # 使用 CMake 配置项目（Release 构建模式）
+      - name: Configure with CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      # Build the project (required before running tests)
+      # 编译项目（运行测试前必须先编译）
+      - name: Build
+        run: cmake --build build
+
+      # Run tests with CTest, showing output on failure
+      # 使用 CTest 运行测试，失败时显示详细输出
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure

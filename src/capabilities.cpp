@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // capabilities.cpp —— capabilities() 实现（SDK-API.md §7）。
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // primitives_openssl.cpp —— crypto_backend.hpp 的 OpenSSL 实现（默认后端）。
 //

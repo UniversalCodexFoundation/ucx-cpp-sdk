@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // manifest_internal.hpp —— MANIFEST.MF 解析的内部声明。
 #ifndef UNICODEX_MANIFEST_INTERNAL_HPP

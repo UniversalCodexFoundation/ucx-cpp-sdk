@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: MIT
 //
 // primitives_common.cpp —— 与后端无关的密码学原语 + 后端转发。
 //
