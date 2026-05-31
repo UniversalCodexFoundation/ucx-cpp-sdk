@@ -1,4 +1,7 @@
-<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<!-- SPDX-License-Identifier: MIT -->
+
+[English](README_en.md) | 中文
+
 # Unicodex C++ SDK
 
 只读阅读器 SDK，用于解析、校验完整性、验证签名、解密 `.ucx` / UCXE 文件。
