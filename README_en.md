@@ -1,6 +1,5 @@
 English | [中文](README.md)
 
-<!-- SPDX-License-Identifier: MIT -->
 # Unicodex C++ SDK
 
 Read-only reader SDK for parsing, integrity verification, signature verification, and decryption of `.ucx` / UCXE files.
