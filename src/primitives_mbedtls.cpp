@@ -95,15 +95,14 @@ bool be_aes256cbc_hmac_decrypt(const Bytes& enc_key, const Bytes& mac_key,
                                   ct.data(), buf.data()) != 0)
             break;
         // PKCS#7 去填充（手动；mbedTLS 的 cbc 不自动去 padding）。
+        // [CT-PKCS7] 常数时间验证：XOR 累积所有 pad 字节的差异，避免时序泄露。
         unsigned char pad = buf.back();
         if (pad == 0 || pad > 16 || pad > buf.size()) break;
+        unsigned char pad_diff = 0;
         for (std::size_t i = 0; i < pad; ++i) {
-            if (buf[buf.size() - 1 - i] != pad) {
-                pad = 0;  // 标记非法
-                break;
-            }
+            pad_diff |= buf[buf.size() - 1 - i] ^ pad;
         }
-        if (pad == 0) break;
+        if (pad_diff != 0) break;
         buf.resize(buf.size() - pad);
         out = std::move(buf);
         ok = true;

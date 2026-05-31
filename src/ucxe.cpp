@@ -45,7 +45,9 @@ bool validate_kdf_params(const UcxeParsed& u) {
         if (u.argon_mem_kib < ARGON2_MIN_MEM_KIB || u.argon_mem_kib > ARGON2_MAX_MEM_KIB)
             return false;
         if (u.argon_time < ARGON2_MIN_TIME || u.argon_time > ARGON2_MAX_TIME) return false;
-        if (u.argon_par < 1) return false;
+        // [ARGON2-BOUND] parallelism 必须在 [1, 255] 范围内：
+        // Argon2 参考 C 库内部用 uint8 存储 lanes，超过 255 会静默截断。
+        if (u.argon_par < 1 || u.argon_par > 255) return false;
     } else if (u.kdf == KDF_PBKDF2_HMAC_SHA256) {
         if (u.pbkdf2_iters < PBKDF2_MIN_ITERS || u.pbkdf2_iters > PBKDF2_MAX_ITERS)
             return false;
@@ -122,9 +124,12 @@ UcxeParsed parse_ucxe(const Bytes& d) {
     std::uint64_t ct_len = 0;
     if (!read_u64_le(d, pos, ct_len)) throw DecryptionError();
     if (ct_len > kMaxCt) throw DecryptionError();
-    // ct_len + tag_len ≤ remaining。
+    // [OVERFLOW] 32-bit 平台 ct_len(uint64) -> size_t 溢出检查：
+    // 拒绝超过 size_t 最大值的密文长度，防止截断后绕过边界检查。
+    if (ct_len > static_cast<std::uint64_t>(SIZE_MAX)) throw DecryptionError();
+    // ct_len + tag_len <= remaining。
     std::size_t remaining = d.size() - pos;
-    if (ct_len + tlen > remaining) throw DecryptionError();
+    if (static_cast<std::size_t>(ct_len) + tlen > remaining) throw DecryptionError();
     if (!read_bytes(d, pos, static_cast<std::size_t>(ct_len), u.ciphertext)) {
         throw DecryptionError();
     }
@@ -162,6 +167,11 @@ Bytes decrypt_chunked(const UcxeParsed& u, const Bytes& key) {
     std::size_t pos = 0;
     std::uint32_t chunk_count = 0;
     if (!read_u32_le(stream, pos, chunk_count)) throw DecryptionError();
+
+    // [CHUNK-COUNT-BOUND] 防止攻击者注入巨大 chunk_count 导致无限循环 / DoS。
+    // 上限 16777216 (16M 块 * 1MiB = 16 TiB) 已远超实际使用范围。
+    constexpr std::uint32_t kMaxChunkCount = 16777216u;
+    if (chunk_count > kMaxChunkCount) throw DecryptionError();
 
     // [P0] chunk_aad = file_aad || u32_le(chunk_count)
     Bytes chunk_aad = build_chunk_aad(file_aad, chunk_count);

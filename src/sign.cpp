@@ -98,7 +98,9 @@ bool verify_layer1_signer(const ZipReader& zip, const std::string& signer_id,
     std::string sf_manifest_digest;
     if (!sf_get(sf, "BLAKE3-Digest-Manifest", sf_manifest_digest)) return false;
     std::string computed = base64_encode(blake3(manifest_bytes));
-    bool digest_matches = (computed == sf_manifest_digest);
+    // [CT-DIGEST] 常数时间比较 manifest digest，防止时序侧信道泄露摘要内容。
+    bool digest_matches = (computed.size() == sf_manifest_digest.size() &&
+        sodium_memcmp(computed.data(), sf_manifest_digest.data(), computed.size()) == 0);
 
     // 2) 解析 .EC，取 sig + 内嵌 cert。
     Bytes sig64, cert_der;
@@ -123,7 +125,9 @@ bool verify_layer1_signer(const ZipReader& zip, const std::string& signer_id,
     if (zip.contains(pem_path)) {
         Bytes pem_bytes = zip.read(pem_path);
         Bytes pem_der = pem_cert_to_der(pem_bytes);
-        cert_pem_match = (!pem_der.empty() && pem_der == cert_der);
+        // [CT-DIGEST] 常数时间比较证书 DER 字节，防止时序侧信道。
+        cert_pem_match = (!pem_der.empty() && pem_der.size() == cert_der.size() &&
+            sodium_memcmp(pem_der.data(), cert_der.data(), pem_der.size()) == 0);
     }
 
     return digest_matches && sig_valid && cert_time_valid && cert_pem_match;
@@ -226,6 +230,8 @@ bool verify_layer2(const ZipReader& zip, bool& present,
     if (!read_u32_le(d, lp, pair_id)) return false;
     if (pair_id != L2_PAIR_ID) return false;
     if (pair_size < 4) return false;
+    // [PAIRSIZE-GUARD] 防止 pair_size(uint64) 转 size_t 时在 32-bit 平台溢出截断。
+    if (pair_size - 4 > static_cast<std::uint64_t>(SIZE_MAX)) return false;
     std::size_t signers_len = static_cast<std::size_t>(pair_size - 4);
     Bytes signers_data;
     if (!read_bytes(d, lp, signers_len, signers_data)) return false;
@@ -297,8 +303,9 @@ bool verify_layer2(const ZipReader& zip, bool& present,
         bool cert_ok = ci.ok && ci.time_valid;
 
         // 3) top digest 比对。
+        // [CT-DIGEST] 常数时间比较 L2 top digest，防止时序侧信道。
         bool digest_matches = (stored_digest.size() == 32 &&
-            std::equal(recomputed_top.begin(), recomputed_top.end(), stored_digest.begin()));
+            sodium_memcmp(recomputed_top.data(), stored_digest.data(), 32) == 0);
 
         bool signer_ok = sig_valid && cert_ok && digest_matches;
         if (!signer_ok) all_valid = false;
