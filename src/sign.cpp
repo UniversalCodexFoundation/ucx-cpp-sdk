@@ -180,8 +180,11 @@ std::size_t find_eocd(const Bytes& d) {
     return std::string::npos;
 }
 
-// 验证 Layer2（单签名者块）。present=是否检测到块；返回是否有效（含 ≥1 签名者）。
-bool verify_layer2(const ZipReader& zip, bool& present, Signer* l1_signer) {
+// [P1] 验证 Layer2（支持多签名者）。present=是否检测到块；
+// 解析 signers_data 中所有签名者 blob，全部有效才返回 true。
+// 同时填充 signers_out 向量中的 L2 元信息。
+bool verify_layer2(const ZipReader& zip, bool& present,
+                   std::vector<Signer>& signers_out) {
     present = false;
     const Bytes& d = zip.raw();
 
@@ -227,54 +230,10 @@ bool verify_layer2(const ZipReader& zip, bool& present, Signer* l1_signer) {
     Bytes signers_data;
     if (!read_bytes(d, lp, signers_len, signers_data)) return false;
 
-    // 解析单个 signer blob：
-    //   signed_data_length u32 | signed_data | sig_algo u32 | sig_len u32 | sig64
-    //   | pubkey_len u32 | pubkey32
-    // signed_data = digest_algo u32 | digest32 | cert_len u32 | cert_der
-    std::size_t q = 0;
-    std::uint32_t signed_data_len = 0;
-    if (!read_u32_le(signers_data, q, signed_data_len)) return false;
-    Bytes signed_data;
-    if (!read_bytes(signers_data, q, signed_data_len, signed_data)) return false;
-    std::uint32_t sig_algo = 0, sig_len = 0, pubkey_len = 0;
-    Bytes sig64, pubkey32;
-    if (!read_u32_le(signers_data, q, sig_algo)) return false;
-    if (!read_u32_le(signers_data, q, sig_len)) return false;
-    if (sig_len != ED25519_SIG_LEN) return false;
-    if (!read_bytes(signers_data, q, sig_len, sig64)) return false;
-    if (!read_u32_le(signers_data, q, pubkey_len)) return false;
-    if (pubkey_len != ED25519_PUBKEY_LEN) return false;
-    if (!read_bytes(signers_data, q, pubkey_len, pubkey32)) return false;
-
-    // 解析 signed_data 内部：digest + cert。
-    std::size_t r = 0;
-    std::uint32_t digest_algo = 0, cert_len = 0;
-    if (!read_u32_le(signed_data, r, digest_algo)) return false;
-    Bytes stored_digest;
-    if (!read_bytes(signed_data, r, 32, stored_digest)) return false;
-    if (!read_u32_le(signed_data, r, cert_len)) return false;
-    Bytes cert_der;
-    if (!read_bytes(signed_data, r, cert_len, cert_der)) return false;
-
-    // 1) Ed25519(signed_data) 验签。
-    if (!ed25519_verify(pubkey32, signed_data, sig64)) return false;
-
-    // 2) 证书有效期。
-    CertInfo ci = parse_cert_der(cert_der);
-    if (!ci.ok || !ci.time_valid) return false;
-
-    // 若 L1 没填 signer 元信息（如无 L1），把 L2 的填上。
-    if (l1_signer && l1_signer->subject_cn->empty()) {
-        l1_signer->subject_cn = ci.subject_cn;
-        l1_signer->cert_type = ci.self_signed ? "self-signed" : "ca-issued";
-        l1_signer->fingerprint = hex_encode(blake3(cert_der));
-    }
-
-    // 3) 重构"去掉签名块"的原始 ZIP，计算分块 top digest 并比对。
+    // 3) 重构"去掉签名块"的原始 ZIP，用于 top digest 比对。
     //    entries = file[0 .. block_start]
     //    cd_and_eocd = file[cd_offset .. end]
-    //    original = entries ‖ cd_and_eocd，并 patch 新 EOCD 的 CD-offset 为
-    //      cd_offset - block_size（block_size = cd_offset - block_start）。
+    //    original = entries || cd_and_eocd，并 patch 新 EOCD 的 CD-offset。
     std::size_t block_size = cd_offset - block_start;
     Bytes original;
     original.reserve(block_start + (d.size() - cd_offset));
@@ -292,11 +251,83 @@ bool verify_layer2(const ZipReader& zip, bool& present, Signer* l1_signer) {
     original[patch + 2] = static_cast<std::uint8_t>((new_cd_offset >> 16) & 0xFF);
     original[patch + 3] = static_cast<std::uint8_t>((new_cd_offset >> 24) & 0xFF);
 
-    Bytes top = l2_top_digest(original);
-    if (top.size() != 32 || stored_digest.size() != 32) return false;
-    if (!std::equal(top.begin(), top.end(), stored_digest.begin())) return false;
+    Bytes recomputed_top = l2_top_digest(original);
+    if (recomputed_top.size() != 32) return false;
 
-    return true;
+    // 遍历 signers_data 中的所有签名者 blob（支持多签名者）。
+    std::size_t q = 0;
+    bool any_signer = false;
+    bool all_valid = true;
+    while (q < signers_data.size()) {
+        // 解析单个 signer blob：
+        //   signed_data_length u32 | signed_data | sig_algo u32 | sig_len u32 | sig64
+        //   | pubkey_len u32 | pubkey32
+        // signed_data = digest_algo u32 | digest32 | cert_len u32 | cert_der
+        std::uint32_t signed_data_len = 0;
+        if (!read_u32_le(signers_data, q, signed_data_len)) return false;
+        Bytes signed_data;
+        if (!read_bytes(signers_data, q, signed_data_len, signed_data)) return false;
+        std::uint32_t sig_algo = 0, sig_len = 0, pubkey_len = 0;
+        Bytes sig64, pubkey32;
+        if (!read_u32_le(signers_data, q, sig_algo)) return false;
+        if (!read_u32_le(signers_data, q, sig_len)) return false;
+        if (sig_len != ED25519_SIG_LEN) return false;
+        if (!read_bytes(signers_data, q, sig_len, sig64)) return false;
+        if (!read_u32_le(signers_data, q, pubkey_len)) return false;
+        if (pubkey_len != ED25519_PUBKEY_LEN) return false;
+        if (!read_bytes(signers_data, q, pubkey_len, pubkey32)) return false;
+
+        // 解析 signed_data 内部：digest + cert。
+        std::size_t r = 0;
+        std::uint32_t digest_algo = 0, cert_len = 0;
+        if (!read_u32_le(signed_data, r, digest_algo)) return false;
+        Bytes stored_digest;
+        if (!read_bytes(signed_data, r, 32, stored_digest)) return false;
+        if (!read_u32_le(signed_data, r, cert_len)) return false;
+        Bytes cert_der;
+        if (!read_bytes(signed_data, r, cert_len, cert_der)) return false;
+
+        any_signer = true;
+
+        // 1) Ed25519(signed_data) 验签。
+        bool sig_valid = ed25519_verify(pubkey32, signed_data, sig64);
+
+        // 2) 证书有效期。
+        CertInfo ci = parse_cert_der(cert_der);
+        bool cert_ok = ci.ok && ci.time_valid;
+
+        // 3) top digest 比对。
+        bool digest_matches = (stored_digest.size() == 32 &&
+            std::equal(recomputed_top.begin(), recomputed_top.end(), stored_digest.begin()));
+
+        bool signer_ok = sig_valid && cert_ok && digest_matches;
+        if (!signer_ok) all_valid = false;
+
+        // 关联签名者元信息。按证书指纹匹配已有 L1 签名者，否则新建。
+        std::string fp = hex_encode(blake3(cert_der));
+        Signer* target = nullptr;
+        for (auto& s : signers_out) {
+            if (s.fingerprint.has_value() && *s.fingerprint == fp) {
+                target = &s;
+                break;
+            }
+        }
+        if (target) {
+            // 已有匹配的 L1 签名者，更新 L2 信息。
+            target->layer2_valid = signer_ok;
+        } else {
+            // 新签名者（L2 独有）。
+            Signer ns;
+            ns.signer_id = ci.subject_cn.empty() ? "UNKNOWN" : ci.subject_cn;
+            ns.subject_cn = ci.subject_cn;
+            ns.cert_type = ci.self_signed ? "self-signed" : "ca-issued";
+            ns.fingerprint = fp;
+            ns.layer2_valid = signer_ok;
+            signers_out.push_back(std::move(ns));
+        }
+    }
+
+    return any_signer && all_valid;
 }
 
 }  // namespace
@@ -345,27 +376,15 @@ SignatureResult verify_signatures(const ZipReader& zip) {
         signers.push_back(std::move(s));
     }
 
-    // ── Layer 2 ──
+    // ── Layer 2（支持多签名者）──
     bool l2_present = false;
     bool l2_valid = false;
     try {
-        // 把 L2 元信息回填到第一个 signer（若 L1 没产生 signer，则新建一个）。
-        Signer* target = signers.empty() ? nullptr : &signers[0];
-        Signer placeholder;
-        placeholder.subject_cn = std::string{};
-        if (!target) target = &placeholder;
-        l2_valid = verify_layer2(zip, l2_present, target);
-        if (signers.empty() && l2_present) {
-            placeholder.signer_id = "";  // L2 块本身不携带 signer_id（来自 SF 文件名）
-            placeholder.layer2_valid = l2_valid;
-            signers.push_back(placeholder);
-        }
+        // [P1] 传入 signers 向量，verify_layer2 会按证书指纹匹配已有 L1 签名者，
+        // 或新增 L2 独有的签名者。
+        l2_valid = verify_layer2(zip, l2_present, signers);
     } catch (...) {
         l2_valid = false;
-    }
-    // 标记 signer 的 layer2_valid（单签名块语义：全体共享该结果）。
-    for (Signer& s : signers) {
-        if (l2_present) s.layer2_valid = l2_valid;
     }
 
     result.layer1_present = l1_present;

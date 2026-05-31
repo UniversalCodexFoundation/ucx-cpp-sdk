@@ -179,11 +179,21 @@ int main() {
                   r.layer1_valid && r.layer2_valid && !r.signers.empty();
         if (ok) {
             const auto& s = r.signers[0];
+            // 注意：expected.json 中的指纹字段名为 fingerprint_sha256，但实际是
+            // BLAKE3 指纹。此处使用该字段值（内容正确，仅命名有历史遗留问题）。
             ok = s.signer_id == sig["signer_id"].get<std::string>() &&
                  s.subject_cn.has_value() &&
                  *s.subject_cn == sig["subject_cn"].get<std::string>() &&
                  s.fingerprint.has_value() &&
                  *s.fingerprint == sig["fingerprint_sha256"].get<std::string>();
+        }
+        // [P1] 添加 certType 断言：expected.json 声明签名者为 self-signed。
+        if (ok && !r.signers.empty()) {
+            const auto& s = r.signers[0];
+            if (!s.cert_type.has_value() ||
+                *s.cert_type != sig["cert_type"].get<std::string>()) {
+                ok = false;
+            }
         }
         report("T5 verifySignatures(signed)", ok,
                ok ? "" : "status=" + std::to_string(static_cast<int>(r.status)));

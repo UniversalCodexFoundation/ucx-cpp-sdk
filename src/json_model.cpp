@@ -158,8 +158,14 @@ Codex parse_codex(const Json& j) {
     {
         auto it = j.find("description");
         if (it != j.end() && it->is_object()) {
+            // 扁平化字段（向后兼容）。
             codex.description_short = opt_str(*it, "short");
             codex.description_long = opt_str(*it, "long");
+            // [P2] 类型化嵌套结构。
+            Description desc;
+            desc.short_ = opt_str(*it, "short");
+            desc.long_ = opt_str(*it, "long");
+            codex.description = desc;
         }
     }
     // rights（可选对象）
@@ -168,6 +174,11 @@ Codex parse_codex(const Json& j) {
         if (it != j.end() && it->is_object()) {
             codex.rights_statement = opt_str(*it, "statement");
             codex.rights_license = opt_str(*it, "license");
+            // [P2] 类型化嵌套结构。
+            Rights r;
+            r.statement = opt_str(*it, "statement");
+            r.license = opt_str(*it, "license");
+            codex.rights = r;
         }
     }
     // dates（可选对象）
@@ -177,6 +188,12 @@ Codex parse_codex(const Json& j) {
             codex.date_created = opt_str(*it, "created");
             codex.date_published = opt_str(*it, "published");
             codex.date_modified = opt_str(*it, "modified");
+            // [P2] 类型化嵌套结构。
+            Dates d;
+            d.created = opt_str(*it, "created");
+            d.published = opt_str(*it, "published");
+            d.modified = opt_str(*it, "modified");
+            codex.dates = d;
         }
     }
     // rating（可选对象，system+value）
@@ -185,6 +202,27 @@ Codex parse_codex(const Json& j) {
         if (it != j.end() && it->is_object()) {
             codex.rating_system = opt_str(*it, "system");
             codex.rating_value = opt_str(*it, "value");
+            // [P2] 类型化嵌套结构。
+            auto sys = opt_str(*it, "system");
+            auto val = opt_str(*it, "value");
+            if (sys && val) {
+                Rating rt;
+                rt.system = *sys;
+                rt.value = *val;
+                codex.rating = rt;
+            }
+        }
+    }
+    // [P2] file_version（可选对象）-- 之前完全缺失。
+    {
+        auto it = j.find("file_version");
+        if (it != j.end() && it->is_object()) {
+            FileVersion fv;
+            fv.version = opt_str(*it, "version");
+            fv.revision = opt_u64(*it, "revision");
+            fv.released_at = opt_str(*it, "released_at");
+            fv.changelog = opt_str(*it, "changelog");
+            codex.file_version = fv;
         }
     }
 

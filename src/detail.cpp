@@ -12,6 +12,7 @@
 #include "detail.hpp"
 
 #include <array>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 
@@ -155,6 +156,111 @@ std::string hex_encode(const Bytes& data) {
     return out;
 }
 
+// ── 路径安全验证（Zip-Slip 防护）────────────────────────────────────
+// [P0] 验证 ZIP 条目路径是安全的相对路径。拒绝以下情况：
+// 1. 空字符串
+// 2. 包含控制字符（code < 0x20，含 NUL）
+// 3. 包含反斜杠 '\'
+// 4. 以 '/' 开头（POSIX 绝对路径）
+// 5. 第二字符为 ':' 且第一字符为 ASCII 字母（Windows 盘符，如 "C:/"）
+// 6. 任一路径段为 ".."（父目录遍历）
+// 7. 任一路径段匹配 Windows 保留设备名（不区分大小写，去扩展名后也检查）：
+//    CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9
+// 8. 任一路径段以 '.' 或空格结尾（单独的 "." 允许）
+//
+// 参考 Rust ucx-types/src/path_safety.rs:97-170。
+namespace {
+
+// 不区分大小写地检查是否为 Windows 保留设备名。
+bool is_windows_reserved_name(const std::string& name) {
+    // 先转换为大写进行比较。
+    std::string upper;
+    upper.reserve(name.size());
+    for (char c : name) {
+        upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    }
+    // 保留名列表。
+    static const std::vector<std::string> reserved = {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+    for (const auto& r : reserved) {
+        if (upper == r) return true;
+    }
+    return false;
+}
+
+// 去掉文件名的扩展名（最后一个 '.' 及之后的部分）。无 '.' 则返回原串。
+std::string strip_extension(const std::string& name) {
+    auto dot = name.rfind('.');
+    if (dot != std::string::npos && dot > 0) return name.substr(0, dot);
+    return name;
+}
+
+}  // namespace
+
+void validate_safe_relative_path(const std::string& path) {
+    // 1) 空字符串。
+    if (path.empty()) {
+        throw InvalidFormatError("ZIP entry path is empty");
+    }
+
+    // 2) 控制字符（code < 0x20）。
+    for (unsigned char c : path) {
+        if (c < 0x20) {
+            throw InvalidFormatError("ZIP entry path contains control character: " + path);
+        }
+    }
+
+    // 3) 反斜杠。
+    if (path.find('\\') != std::string::npos) {
+        throw InvalidFormatError("ZIP entry path contains backslash: " + path);
+    }
+
+    // 4) 以 '/' 开头（POSIX 绝对路径）。
+    if (path[0] == '/') {
+        throw InvalidFormatError("ZIP entry path starts with '/': " + path);
+    }
+
+    // 5) Windows 盘符：第二字符为 ':' 且第一字符为 ASCII 字母。
+    if (path.size() >= 2 && path[1] == ':' && std::isalpha(static_cast<unsigned char>(path[0]))) {
+        throw InvalidFormatError("ZIP entry path has Windows drive prefix: " + path);
+    }
+
+    // 6-8) 逐段检查。按 '/' 分割路径。
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        std::size_t slash = path.find('/', start);
+        std::string segment;
+        if (slash == std::string::npos) {
+            segment = path.substr(start);
+            start = path.size() + 1;  // 终止循环
+        } else {
+            segment = path.substr(start, slash - start);
+            start = slash + 1;
+        }
+
+        // 空段（连续 '/'）跳过。
+        if (segment.empty()) continue;
+
+        // 6) 父目录遍历。
+        if (segment == "..") {
+            throw InvalidFormatError("ZIP entry path contains '..': " + path);
+        }
+
+        // 7) Windows 保留设备名检查（不区分大小写）。
+        if (is_windows_reserved_name(segment) || is_windows_reserved_name(strip_extension(segment))) {
+            throw InvalidFormatError("ZIP entry path contains Windows reserved name: " + path);
+        }
+
+        // 8) 段以 '.' 或空格结尾（但单独的 "." 允许）。
+        if (segment != "." && (segment.back() == '.' || segment.back() == ' ')) {
+            throw InvalidFormatError("ZIP entry path segment ends with '.' or space: " + path);
+        }
+    }
+}
+
 // ── 文件读取 ─────────────────────────────────────────────────────────
 
 Bytes read_file(const std::string& path) {
@@ -206,15 +312,25 @@ ZipReader ZipReader::parse(Bytes data) {
 
     // 反向扫描 EOCD（"PK\5\6"）。从文件末尾减去最小 EOCD 大小(22) 开始往前找，
     // 最多回溯 65557 字节（EOCD 固定 22 + 注释最大 65535）。
+    // [P1] 验证 comment_length 字段与文件大小的一致性，防止误匹配。
     if (d.size() < 22) throw ParseError("ZIP too small for EOCD");
     std::size_t eocd = 0;
     bool found = false;
     std::size_t scan_min = d.size() >= (22 + 65535) ? d.size() - (22 + 65535) : 0;
     for (std::size_t i = d.size() - 22 + 1; i-- > scan_min;) {
         if (d[i] == 0x50 && d[i + 1] == 0x4B && d[i + 2] == 0x05 && d[i + 3] == 0x06) {
-            eocd = i;
-            found = true;
-            break;
+            // EOCD comment_length 在 offset+20（u16 LE）。
+            // eocd_offset + 22 + comment_length 必须等于文件大小。
+            if (i + 22 <= d.size()) {
+                std::uint16_t comment_len =
+                    static_cast<std::uint16_t>(d[i + 20]) |
+                    (static_cast<std::uint16_t>(d[i + 21]) << 8);
+                if (i + 22 + comment_len == d.size()) {
+                    eocd = i;
+                    found = true;
+                    break;
+                }
+            }
         }
     }
     if (!found) throw ParseError("ZIP EOCD not found");
@@ -267,6 +383,12 @@ ZipReader ZipReader::parse(Bytes data) {
         std::size_t name_pos = base + 46;
         if (name_pos + name_len > d.size()) throw ParseError("CD name truncated");
         std::string name(reinterpret_cast<const char*>(d.data() + name_pos), name_len);
+
+        // 跳过目录条目（以 '/' 结尾），但仍需对非目录条目做路径安全验证。
+        if (!name.empty() && name.back() != '/') {
+            // [P0] 完整的 Zip-Slip 路径安全验证。
+            validate_safe_relative_path(name);
+        }
 
         Entry ent;
         ent.name = name;

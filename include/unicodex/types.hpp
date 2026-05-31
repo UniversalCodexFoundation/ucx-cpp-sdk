@@ -64,11 +64,46 @@ struct Publisher {
     std::optional<std::string> signature_ref;    // 关联签名者
 };
 
+// 简介（短 / 长）。
+struct Description {
+    std::optional<std::string> short_;           // short（C++ 关键字，用 short_）
+    std::optional<std::string> long_;            // long（C++ 关键字，用 long_）
+};
+
+// 权利信息。
+struct Rights {
+    std::optional<std::string> statement;
+    std::optional<std::string> license;
+};
+
+// 日期（ISO-8601 字符串）。
+struct Dates {
+    std::optional<std::string> created;
+    std::optional<std::string> published;
+    std::optional<std::string> modified;
+};
+
+// 分级。
+struct Rating {
+    std::string system;                          // 分级系统（必填）
+    std::string value;                           // 分级值（必填）
+};
+
+// [P2] 文件版本信息。之前缺失，现已补全。
+struct FileVersion {
+    std::optional<std::string> version;
+    std::optional<std::uint64_t> revision;
+    std::optional<std::string> released_at;
+    std::optional<std::string> changelog;
+};
+
 // 作品元数据（metadata/codex.json）。
+// [P2] 使用类型化嵌套结构而非扁平化字段，符合规范数据模型。
+// 保留旧的扁平化字段以保持向后兼容，同时新增类型化字段。
 struct Codex {
     std::string ucx_id;                       // = identifier.ucx_id（便捷镜像）
     Title title;                              // 标题
-    std::vector<Creator> creators;           // ≥1
+    std::vector<Creator> creators;           // >=1
     std::string language;                    // BCP-47
     std::optional<Series> series;
     std::optional<Publisher> publisher;
@@ -76,6 +111,7 @@ struct Codex {
     std::optional<std::vector<std::string>> tags;
     std::optional<std::string> status;        // ongoing|completed|hiatus|abandoned|draft
     std::optional<std::uint64_t> word_count;
+    // 扁平化字段（向后兼容，从类型化子结构镜像）。
     std::optional<std::string> description_short;  // description.short
     std::optional<std::string> description_long;   // description.long
     std::optional<std::string> rights_statement;   // rights.statement
@@ -86,6 +122,12 @@ struct Codex {
     std::optional<std::string> cover;
     std::optional<std::string> rating_system;      // rating.system
     std::optional<std::string> rating_value;       // rating.value
+    // [P2] 类型化嵌套结构（规范要求）。
+    std::optional<Description> description;
+    std::optional<Rights> rights;
+    std::optional<Dates> dates;
+    std::optional<Rating> rating;
+    std::optional<FileVersion> file_version;   // 之前完全缺失，现已补全
     Identifier identifier;
     std::string schema_version;               // = codex.json "version"
     Json raw;                                 // 原始 JSON

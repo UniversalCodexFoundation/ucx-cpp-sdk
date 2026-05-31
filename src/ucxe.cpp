@@ -12,6 +12,8 @@
 // "返回 false / 抛 DecryptionError" 来表达失败，避免泄露具体原因（防 oracle）。
 #include "crypto_internal.hpp"
 
+#include <sodium.h>
+
 #include "detail.hpp"
 
 namespace unicodex {
@@ -134,20 +136,35 @@ UcxeParsed parse_ucxe(const Bytes& d) {
 }
 
 namespace {
+// 构造分块 AAD = file_aad || u32_le(chunk_count)。
+// [P0 anti-truncation] 将总分块数绑定到每块的 AEAD AAD 中，
+// 防止攻击者截断分块后修改 chunk_count 字段而不被检测到。
+// 参考 Rust ucx-crypto/src/chunked.rs:135-140 build_chunk_aad()。
+Bytes build_chunk_aad(const Bytes& file_aad, std::uint32_t chunk_count) {
+    Bytes aad;
+    aad.reserve(file_aad.size() + 4);
+    aad.insert(aad.end(), file_aad.begin(), file_aad.end());
+    put_u32_le(aad, chunk_count);
+    return aad;
+}
+
 // 反序列化分块流（字段12）并逐块 AEAD 解密，拼接明文。
 // 流格式（UCX-FORMAT §7.7）：
 //   [chunk_count u32 LE]
 //   repeat: [chunk_ct_size u32 LE][ciphertext...][tag 16]
-// base_nonce 来自字段10；每块 nonce = base[0..8] ‖ u32_be(idx)。
+// base_nonce 来自字段10；每块 nonce = base[0..8] || u32_be(idx)。
 Bytes decrypt_chunked(const UcxeParsed& u, const Bytes& key) {
     if (u.algo == ALGO_AES_256_CBC) throw DecryptionError();  // CBC 永不分块
     if (u.iv.size() != AEAD_NONCE_LEN) throw DecryptionError();
 
-    Bytes aad = build_aead_aad(u);
+    Bytes file_aad = build_aead_aad(u);
     const Bytes& stream = u.ciphertext;
     std::size_t pos = 0;
     std::uint32_t chunk_count = 0;
     if (!read_u32_le(stream, pos, chunk_count)) throw DecryptionError();
+
+    // [P0] chunk_aad = file_aad || u32_le(chunk_count)
+    Bytes chunk_aad = build_chunk_aad(file_aad, chunk_count);
 
     Bytes plaintext;
     for (std::uint32_t i = 0; i < chunk_count; ++i) {
@@ -158,16 +175,16 @@ Bytes decrypt_chunked(const UcxeParsed& u, const Bytes& key) {
         Bytes tag;
         if (!read_bytes(stream, pos, GCM_TAG_LEN, tag)) throw DecryptionError();
 
-        // 子 nonce = base[0..8] ‖ u32_be(i)。
+        // 子 nonce = base[0..8] || u32_be(i)。
         Bytes nonce(u.iv.begin(), u.iv.begin() + 8);
         put_u32_be(nonce, i);
 
         Bytes chunk_plain;
         bool ok = false;
         if (u.algo == ALGO_AES_256_GCM) {
-            ok = aes256gcm_decrypt(key, nonce, ct, tag, aad, chunk_plain);
+            ok = aes256gcm_decrypt(key, nonce, ct, tag, chunk_aad, chunk_plain);
         } else if (u.algo == ALGO_CHACHA20_POLY1305) {
-            ok = chacha20poly1305_decrypt(key, nonce, ct, tag, aad, chunk_plain);
+            ok = chacha20poly1305_decrypt(key, nonce, ct, tag, chunk_aad, chunk_plain);
         }
         if (!ok) throw DecryptionError();
         plaintext.insert(plaintext.end(), chunk_plain.begin(), chunk_plain.end());
@@ -220,7 +237,7 @@ Bytes decrypt_direct_key(const UcxeParsed& u, const Bytes& key) {
 }
 
 Bytes decrypt_passphrase(const UcxeParsed& u, const std::string& nfc_passphrase) {
-    // 口令模式：KDF 必须 ≠ None；salt 恰好 16 字节。
+    // 口令模式：KDF 必须 != None；salt 恰好 16 字节。
     if (u.kdf == KDF_NONE) throw DecryptionError();
     if (u.salt.size() != SALT_LEN) throw DecryptionError();
     if (nfc_passphrase.empty()) throw DecryptionError();  // 空口令拒绝
@@ -237,12 +254,25 @@ Bytes decrypt_passphrase(const UcxeParsed& u, const std::string& nfc_passphrase)
     }
     if (!ok || derived.size() != out_len) throw DecryptionError();
 
-    if (u.chunked) {
-        // 分块只支持 AEAD；派生密钥取前 32 字节。
-        Bytes key32(derived.begin(), derived.begin() + 32);
-        return decrypt_chunked(u, key32);
+    Bytes result;
+    try {
+        if (u.chunked) {
+            // 分块只支持 AEAD；派生密钥取前 32 字节。
+            Bytes key32(derived.begin(), derived.begin() + 32);
+            result = decrypt_chunked(u, key32);
+            // [P1] Best-effort 清零中间密钥材料。
+            sodium_memzero(key32.data(), key32.size());
+        } else {
+            result = decrypt_single(u, derived);
+        }
+    } catch (...) {
+        // [P1] 即使解密失败也清零派生密钥。
+        sodium_memzero(derived.data(), derived.size());
+        throw;
     }
-    return decrypt_single(u, derived);
+    // [P1] Best-effort 清零派生密钥材料，减少内存中敏感数据残留。
+    sodium_memzero(derived.data(), derived.size());
+    return result;
 }
 
 }  // namespace detail

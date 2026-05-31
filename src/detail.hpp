@@ -58,6 +58,11 @@ Bytes blake3(const Bytes& data);
 // 对子区间 [data+off, off+len) 做 BLAKE3（避免拷贝）。
 Bytes blake3(const std::uint8_t* data, std::size_t len);
 
+// ── 路径安全验证（Zip-Slip 防护）────────────────────────────────────
+// 验证 ZIP 条目路径是安全的相对路径。不安全时抛 InvalidFormatError。
+// 参考 Rust ucx-types/src/path_safety.rs validate_safe_relative_path()。
+void validate_safe_relative_path(const std::string& path);
+
 // ── 最小 ZIP 读取器 ──────────────────────────────────────────────────
 //
 // 仅支持读取：扫描中央目录，按名取条目并解压（STORED / DEFLATE）。
